@@ -55,10 +55,13 @@ not a query/dashboard product, and not a scripting platform.
 
 ## Guiding principles
 
-1. **Kafka is the backbone**, not an implementation detail. Partitioning and
-   consumer groups provide distribution and decoupling; the design does not
-   add a redundant routing service where Kafka already does the job (see
-   [ADR-0001](adr/0001-use-kafka-as-distribution-backbone.md)).
+1. **Kafka is the backbone**, not an implementation detail — and by
+   business mandate, all component interconnects use Kafka. Partitioning
+   and consumer groups provide distribution and decoupling; the design does
+   not add a redundant routing service where Kafka already does the job,
+   and may not add non-Kafka side channels at all (see
+   [ADR-0001](adr/0001-use-kafka-as-distribution-backbone.md) and
+   [`requirements.md#constraints`](requirements.md)).
 2. **Processing is separate from persistence.** Processors emit logical
    metric events; they never construct datastore writes or Kafka producer
    records directly (see

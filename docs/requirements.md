@@ -91,6 +91,20 @@ to PostgreSQL, time-series stores, object storage, and analytics warehouses.
 See [`datastore-sinks.md`](datastore-sinks.md) and
 [`mongodb-design.md`](mongodb-design.md).
 
+## Constraints
+
+### Kafka-only interconnects (business mandate)
+
+All interconnects between components — event ingestion, metric-event
+distribution, rollup inputs/outputs, state changelogs — must use Kafka.
+This is an externally-imposed business mandate, not a discretionary
+architecture choice: no RPC between pipeline stages, no shared external
+state stores, no non-Kafka message brokers as component-to-component
+transport. Terminal boundaries (producers publishing into input topics;
+sinks writing to their datastores; dashboards querying datastores) are the
+pipeline's ends, not interconnects. See
+[ADR-0001](adr/0001-use-kafka-as-distribution-backbone.md).
+
 ## Non-functional requirements
 
 ### Throughput and scalability

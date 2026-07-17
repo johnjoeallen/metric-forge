@@ -205,10 +205,14 @@ toward a configurable per-flush cap with a generous default.
 **Raised by:** [`processor-spi.md`](processor-spi.md)
 
 Some derived metrics want to read another instance's state (e.g. a ratio of
-two counters). Sharing state breaks the partition-scoped isolation model;
-the composable alternative is a downstream processor consuming both metric
-streams. **Decision path:** default answer is "compose via topics, never
-share state"; confirm or refute with a real Phase 2/3 use case.
+two counters). Sharing state breaks the partition-scoped isolation model,
+and any shared-store mechanism is additionally prohibited by the Kafka-only
+interconnect mandate ([ADR-0001](adr/0001-use-kafka-as-distribution-backbone.md))
+— so the mechanism is settled: compose via topics (a downstream processor
+consuming both metric streams). **Open remainder:** whether the platform
+should offer first-class configuration for such derived-metric composition
+or leave it to manual processor-instance wiring; confirm with a real
+Phase 2/3 use case.
 
 ### OQ-18 — Plugin isolation strength
 

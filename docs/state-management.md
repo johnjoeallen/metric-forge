@@ -62,7 +62,7 @@ key is not guaranteed by this design; see
 | In-memory only | none — cold start | bounded by heap | fastest; acceptable only where state loss on restart is tolerable or windows are short |
 | Local persistent (e.g. RocksDB) | replay changelog or local disk | bounded by local disk | Kafka Streams' default state-store model |
 | Kafka Streams state store (changelog-backed) | automatic via changelog topic + standby replicas | bounded by local disk, distributed via partitions | recommended default, see below |
-| External state store (e.g. Redis) | store's own durability | store-dependent | adds an external dependency and network hop per state access; considered for very large per-key state or cross-instance sharing only |
+| External state store (e.g. Redis) | store's own durability | store-dependent | **not permitted** — a shared external store is a non-Kafka interconnect, ruled out by the Kafka-only mandate ([ADR-0001](adr/0001-use-kafka-as-distribution-backbone.md)); listed for completeness |
 
 **Recommendation:** Kafka Streams-style local persistent state backed by a
 changelog topic (whether via Kafka Streams itself or a custom
@@ -133,9 +133,12 @@ the staged-aggregation mitigation.
   rejected: requires cross-partition coordination (locking or a shared
   store) on every event, which does not scale to the target throughput; see
   [`scalability.md`](scalability.md).
-- **External store (e.g. Redis) as the default state backend** — rejected as
-  the default: adds a network hop and an operational dependency per event;
-  kept as an option for cases needing cross-instance state sharing.
+- **External store (e.g. Redis) as the state backend** — rejected: adds a
+  network hop and an operational dependency per event, and — decisively — a
+  shared external store is a non-Kafka interconnect, which the business
+  mandate in [ADR-0001](adr/0001-use-kafka-as-distribution-backbone.md)
+  prohibits. Cases needing cross-instance state combination go through
+  topics ([`distributed-aggregation.md`](distributed-aggregation.md)).
 - **Stateless processing with all aggregation deferred to the datastore** —
   rejected: contradicts the requirement that rolling metrics be computed by
   the stream-processing layer (see
