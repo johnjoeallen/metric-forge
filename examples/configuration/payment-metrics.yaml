@@ -1,0 +1,101 @@
+# Example metric-forge configuration (financial-health deployment,
+# illustrative only — see docs/terminology.md#example-financial-health-deployment).
+# Validates against schemas/platform-config.schema.json.
+
+platform:
+  version: 1
+
+message-types:
+  payment-completed:
+    topic: payments.events
+    format: json
+    identify:
+      path: $.eventType
+      equals: PAYMENT_COMPLETED
+    fields:
+      - name: organisationId
+        path: $.organisationId
+        type: string
+        required: true
+      - name: amount
+        path: $.payment.amount
+        type: decimal
+        required: true
+      - name: productType
+        path: $.product.type
+        type: string
+        required: true
+        validation:
+          oneOf: [CHECKING, SAVINGS, CARD]
+      - name: region
+        path: $.metadata.region
+        type: string
+        required: false
+        default: UNKNOWN
+    reject:
+      - path: $.payment.amount
+        lessThan: 0
+
+matchers:
+  successful-payment:
+    all:
+      - path: $.eventType
+        equals: PAYMENT_COMPLETED
+      - path: $.status
+        equals: SUCCESS
+  not-test-traffic:
+    not:
+      - path: $.metadata.source
+        equals: TEST
+  countable-payment:
+    all:
+      - matcher: successful-payment
+      - matcher: not-test-traffic
+
+dimensions:
+  organisation-product:
+    fields:
+      - path: $.organisationId
+        type: string
+      - path: $.product.type
+        type: string
+  organisation:
+    fields:
+      - path: $.organisationId
+        type: string
+  global:
+    fields: []
+
+processors:
+  payment-count:
+    type: counter
+    matcher: countable-payment
+    dimensions: [organisation-product]
+    config: {}
+    emission:
+      mode: count-or-interval
+      count: 1000
+      interval: PT10S
+    routes: [organisation-metrics]
+
+  payment-amount-sum:
+    type: sum
+    matcher: countable-payment
+    dimensions: [organisation-product]
+    config:
+      field: amount
+    emission:
+      mode: event-time-window
+      size: PT1M
+      grace: PT10S
+    routes: [organisation-metrics]
+
+routes:
+  organisation-metrics:
+    topic: metrics.organisation
+    key: { dimension: organisation-product }
+    partitioning: hash-key
+    serializer: json
+    headers:
+      schema-version: "1"
+    sink: mongodb-metrics

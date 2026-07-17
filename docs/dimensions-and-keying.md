@@ -52,7 +52,8 @@ Composite dimension keys are encoded deterministically as:
 
 with field order fixed by declaration order in configuration (not
 alphabetical, not input order), values UTF-8 encoded, and reserved
-characters (`|`, `=`, `:`, and any raw control characters) percent-escaped.
+characters (`|`, `=`, `:`, `%` — the escape character itself, so decoding
+is unambiguous — and any raw control characters) percent-escaped.
 This guarantees:
 
 - **Determinism** — the same logical dimension always encodes to the same
@@ -66,7 +67,7 @@ This guarantees:
 A global (dimensionless) metric encodes as the literal dimension name with
 no field segment, e.g. `global:`.
 
-### The five distinct concepts
+### The distinct key-shaped concepts
 
 | Concept | Owned by | Typical value | May equal dimension key? |
 |---|---|---|---|

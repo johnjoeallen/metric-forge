@@ -13,8 +13,8 @@ dependency-ordered plan, not a schedule.
 ## Requirements
 
 Each phase should be independently shippable and should not require
-speculative work for a later phase's needs (see the "no premature
-abstraction" principle in [`vision.md`](vision.md)).
+speculative work for a later phase's needs (guiding principle 6 in
+[`vision.md`](vision.md)).
 
 ## Proposed design
 

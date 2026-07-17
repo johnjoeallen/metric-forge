@@ -74,6 +74,10 @@ not a query/dashboard product, and not a scripting platform.
 5. **Scalability claims are qualified, not asserted.** Every throughput or
    latency statement documents the assumptions it depends on (see
    [`scalability.md`](scalability.md)).
+6. **No premature abstraction.** Each delivery phase ships only what it
+   needs; speculative generality for a later phase's imagined requirements
+   is deferred until that phase makes them concrete (see
+   [`delivery-roadmap.md`](delivery-roadmap.md)).
 
 ## Unresolved questions
 

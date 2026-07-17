@@ -36,7 +36,7 @@ arbitrary rolling aggregates.
   "values": { "count": 1000 },
   "sourceTopic": "metrics.organisation",
   "sourcePartition": 4,
-  "idempotencyKey": "payment-count|organisation-product:organisationId=acme|productType=CARD|2026-07-17T10:00:00Z"
+  "idempotencyKey": "payment-count|organisation-product:organisationId=acme|productType=CARD|4|2026-07-17T10:00:00Z"
 }
 ```
 
@@ -44,15 +44,22 @@ Required fields, per the requirement list: dimension fields
 (`dimensionKey`/`dimensionComponents`), metric name, window start/end,
 processor version, source topic and partition, and an idempotency key.
 
-### Time-series collections
+### Collection type: regular collection, not time-series
 
-Metric documents are written to a MongoDB
-[time-series collection](https://www.mongodb.com/docs/manual/core/timeseries-collections/)
-with `timeField: windowStart`, `metaField` covering
-`{processorInstance, metricName, dimensionKey}`, and `granularity` chosen to
-match the dominant emission interval (e.g. `seconds` for sub-minute
-emission policies). Time-series collections give automatic bucketing and
-efficient range queries by window without hand-rolled bucketing logic.
+MongoDB
+[time-series collections](https://www.mongodb.com/docs/manual/core/timeseries-collections/)
+would give automatic bucketing and efficient range queries, but they
+restrict updates/upserts and custom `_id`/unique-index usage — which is
+incompatible with the `_id`-as-idempotency-key upsert deduplication the
+reliability model depends on
+([`reliability.md#duplicate-outputs-and-idempotent-persistence`](reliability.md)).
+Phase 1 therefore uses a **regular sharded collection** with `_id` set to
+the idempotency key, upserted on write. Moving to a time-series collection
+later requires either exactly-once delivery on the sink's input hop (so
+dedup is unnecessary — see
+[ADR-0004](adr/0004-at-least-once-with-idempotent-sinks.md)) or query-time
+deduplication; tracked as OQ-13 in
+[`open-questions.md`](open-questions.md).
 
 ### Shard keys
 
@@ -71,18 +78,28 @@ it, chosen for MongoDB's write-distribution and query-pattern needs.
 
 `idempotencyKey` (also used as `_id`, giving natural upsert-based
 deduplication) is deterministically derived from
-`(processorInstanceName, dimensionKey, windowStart)` — reprocessing the same
-window for the same dimension key, whether from an at-least-once redelivery
-or a rollup recombination, upserts the same document rather than creating a
-duplicate. See [`state-management.md#duplicate-delivery`](state-management.md)
+`(processorInstanceName, dimensionKey, sourcePartition, windowStart)` —
+reprocessing the same window for the same dimension key from an
+at-least-once redelivery upserts the same document rather than creating a
+duplicate. `sourcePartition` must be part of the key: state is
+partition-scoped ([`state-management.md#scoping`](state-management.md)), so
+the same dimension key on two input partitions legitimately produces two
+partial documents per window — without the partition component, those
+partials would collide on `_id` and overwrite each other. Queries and
+rollups summing "the value for a dimension key and window" must therefore
+aggregate across partitions (the compound indexes below cover this).
+
+Deduplication only holds where the key is deterministic under
+reprocessing: emission modes without deterministic window boundaries
+(count/interval) get dedup for redelivery of an already-emitted metric
+event, but not for full replays that re-batch differently — see OQ-8 in
+[`open-questions.md`](open-questions.md). See [`state-management.md#duplicate-delivery`](state-management.md)
 and [`reliability.md#idempotent-persistence`](reliability.md).
 
 ### TTL / retention
 
-Retention is enforced via a TTL index on `windowStart` (or the time-series
-collection's native
-[expireAfterSeconds](https://www.mongodb.com/docs/manual/core/timeseries-collections/#set-up-automatic-removal-for-time-series-collections)),
-configured per collection/route rather than platform-wide, since raw
+Retention is enforced via a TTL index on `windowStart`, configured per
+collection/route rather than platform-wide, since raw
 dimension-level data and global rollups typically warrant different
 retention (e.g. 30 days raw, 400 days rollup). Exact retention periods are
 an open question (see [`open-questions.md`](open-questions.md)).
@@ -117,12 +134,14 @@ Each metric event is written as its own document per window (not appended
 into a growing array on a per-dimension-key document), so document size is
 bounded by the fixed `values` field set regardless of how long a dimension
 key stays active — this is why the design emits one document per emission,
-not one growing document per dimension key. MongoDB time-series collections
-additionally bucket documents internally in a size- and count-bounded way
-transparent to this write pattern.
+not one growing document per dimension key.
 
 ## Alternatives considered
 
+- **MongoDB time-series collections** — rejected for Phase 1: incompatible
+  with `_id`-based upsert deduplication (see
+  [Collection type](#collection-type-regular-collection-not-time-series)
+  above and OQ-13 in [`open-questions.md`](open-questions.md)).
 - **One growing document per dimension key, array-appending each window** —
   rejected: unbounded document growth for long-lived, frequently-emitting
   dimension keys, and defeats time-series collection bucketing.

@@ -148,8 +148,9 @@ shard key) are in [`docs/terminology.md`](docs/terminology.md).
 ## Repository status
 
 Design baseline (Phase 0 of [`docs/delivery-roadmap.md`](docs/delivery-roadmap.md)).
-`src/` contains package placeholders and interface sketches only — no
-production implementation.
+There is no `src/` yet — interface sketches live in
+[`docs/processor-spi.md`](docs/processor-spi.md); implementation begins in
+Phase 1.
 
 ## Proposed technology stack
 

@@ -36,7 +36,7 @@ public interface MetricProcessor {
                  MetricEmitter emitter);
 
     /** Called by the emission policy when a flush is triggered for a given key. */
-    void flush(ProcessorState state, MetricEmitter emitter);
+    void flush(FlushContext flushContext, ProcessorState state, MetricEmitter emitter);
 }
 ```
 
@@ -52,6 +52,20 @@ public record MatchedEvent(
 
 public record DimensionSet(String dimensionName, String canonicalKey,
                             Map<String, String> components) {}
+
+/**
+ * Everything a processor needs to build MetricEvents at flush time that is
+ * not part of its accumulated state: which state entry is being flushed,
+ * its window bounds, and why the flush fired.
+ */
+public record FlushContext(
+        DimensionSet dimensions,
+        int sourcePartition,
+        Instant windowStart,
+        Instant windowEnd,
+        FlushTrigger trigger) {}
+
+public enum FlushTrigger { COUNT, INTERVAL, WINDOW, SHUTDOWN, REBALANCE }
 
 public interface ProcessorState {
     <T> Optional<T> get(String field, Class<T> type);
@@ -72,10 +86,11 @@ public interface MetricEmitter {
 }
 
 public record MetricEvent(
-        String processorInstanceName(),
-        String processorVersion(),
-        String metricName(),
-        DimensionSet dimensions(),
+        String processorInstanceName,
+        String processorVersion,
+        String metricName,
+        DimensionSet dimensions,
+        int sourcePartition,
         Instant windowStart,
         Instant windowEnd,
         Map<String, Object> values,
@@ -108,6 +123,19 @@ configured `RouteResolver` and performs the actual send (see
 [`routing-and-partitioning.md`](routing-and-partitioning.md)). This keeps
 processors testable without a Kafka dependency and keeps routing/sanitisation
 logic in one place (see [`security.md`](security.md)).
+
+### Idempotency key derivation
+
+The framework — not the processor — derives `idempotencyKey`
+deterministically from
+`(processorInstanceName, dimensionKey, sourcePartition, windowStart)`.
+`sourcePartition` is a required component: state is partition-scoped
+([`state-management.md#scoping`](state-management.md)), so the same
+dimension key on two input partitions legitimately produces two partials
+for the same window — a key without the partition component would make
+downstream dedup collapse those partials into one, silently losing data
+(see [`mongodb-design.md#idempotency-key`](mongodb-design.md) and
+[ADR-0004](adr/0004-at-least-once-with-idempotent-sinks.md)).
 
 ### Initial processor catalogue
 

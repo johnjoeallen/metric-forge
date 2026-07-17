@@ -100,8 +100,15 @@ logic changing, without the platform needing to migrate historical data.
 Because input events, metric events, and rollups all live in Kafka topics
 with configurable retention, replay is a first-class operation: reset a
 consumer group's offsets and reprocess. Idempotency keys make replay safe
-for sinks (re-upserts, not duplicates) as long as replayed windows are
-deterministic given the same input and configuration version.
+for sinks (re-upserts, not duplicates) **only where window boundaries are
+deterministic given the same input and configuration version** — true for
+`event-time-window` emission, but not for count/interval modes, whose batch
+boundaries depend on arrival timing and will re-batch differently on
+replay, producing new idempotency keys alongside the originals. Replay of
+count/interval-emitted metrics therefore needs a sink-side
+truncate-and-rewrite of the affected time range, or should be restricted to
+event-time-window configurations; see OQ-8 in
+[`open-questions.md`](open-questions.md).
 
 ### Disaster recovery
 

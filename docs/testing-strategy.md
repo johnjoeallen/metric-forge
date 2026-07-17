@@ -7,9 +7,9 @@ implementation begins.
 
 ## Scope
 
-Testing approach and levels. Does not itself contain test code — `src/`
-placeholders exist only as package/interface sketches (see
-[`processor-spi.md`](processor-spi.md)).
+Testing approach and levels. Does not itself contain test code — no
+implementation exists yet; interface sketches live in
+[`processor-spi.md`](processor-spi.md).
 
 ## Requirements
 

@@ -52,6 +52,23 @@ against event time (the max event timestamp seen for that window), not
 processing time. `grace` bounds how long the window stays open for late
 events after its nominal end.
 
+### Interval evaluation without events
+
+Time-based triggers (interval, count-or-interval's interval arm,
+event-time-window close) cannot be evaluated only "after each `process()`
+call" — a state entry that accumulates events and then goes quiet would
+never emit until shutdown. The framework therefore drives time-based
+evaluation from a per-partition timer (a Kafka Streams punctuator or an
+equivalent scheduled check in a custom consumer — see
+[ADR-0006](adr/0006-initial-stream-processing-model.md)) that periodically
+sweeps the partition's state entries for elapsed intervals and closed
+windows, on the same thread that owns the partition's state so the
+single-writer guarantee in
+[`state-management.md#scoping`](state-management.md) is preserved. Count
+thresholds are still checked inline after each `process()` call; timer
+resolution bounds how late an interval emission can fire and is a framework
+tuning parameter, not per-processor configuration.
+
 ### Semantics
 
 - **Which threshold wins (count-or-interval):** the first condition checked

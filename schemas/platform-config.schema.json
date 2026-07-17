@@ -1,0 +1,323 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://metricforge.dev/schemas/platform-config.schema.json",
+  "title": "metric-forge platform configuration",
+  "description": "Schema validation for metric-forge YAML configuration (validated after YAML-to-JSON conversion). Semantic validation (reference resolution, regex complexity, topic existence) runs separately - see docs/configuration-model.md#lifecycle.",
+  "type": "object",
+  "required": ["platform"],
+  "additionalProperties": false,
+  "properties": {
+    "platform": {
+      "type": "object",
+      "required": ["version"],
+      "additionalProperties": false,
+      "properties": {
+        "version": { "type": "integer", "const": 1 }
+      }
+    },
+    "message-types": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/messageType" }
+    },
+    "matchers": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/matcher" }
+    },
+    "dimensions": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/dimension" }
+    },
+    "emission-presets": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/emission" }
+    },
+    "processors": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/processorInstance" }
+    },
+    "routes": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/route" }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "description": "Allow-listed identifier pattern - see docs/security.md#topic-name-injection."
+    },
+    "topicName": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,248}$"
+    },
+    "fieldPath": {
+      "type": "string",
+      "pattern": "^\\$(\\.[A-Za-z0-9_-]+(\\[[0-9]+\\])?)+$",
+      "description": "Constrained JSONPath: dot field access and numeric array indexing only. No filters, wildcards, or scripting - see ADR-0002."
+    },
+    "duration": {
+      "type": "string",
+      "pattern": "^PT([0-9]+H)?([0-9]+M)?([0-9]+(\\.[0-9]+)?S)?$",
+      "description": "ISO-8601 duration; positivity enforced by semantic validation."
+    },
+    "fieldType": {
+      "enum": ["string", "integer", "decimal", "boolean", "timestamp"]
+    },
+    "messageType": {
+      "type": "object",
+      "required": ["topic", "format", "identify", "fields"],
+      "additionalProperties": false,
+      "properties": {
+        "topic": { "$ref": "#/$defs/topicName" },
+        "format": { "enum": ["json"] },
+        "identify": {
+          "type": "object",
+          "required": ["path", "equals"],
+          "additionalProperties": false,
+          "properties": {
+            "path": { "$ref": "#/$defs/fieldPath" },
+            "equals": { "type": ["string", "number", "boolean"] }
+          }
+        },
+        "fields": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/fieldDefinition" }
+        },
+        "reject": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/predicate" }
+        }
+      }
+    },
+    "fieldDefinition": {
+      "type": "object",
+      "required": ["name", "path", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/identifier" },
+        "path": { "$ref": "#/$defs/fieldPath" },
+        "type": { "$ref": "#/$defs/fieldType" },
+        "required": { "type": "boolean", "default": false },
+        "default": { "type": ["string", "number", "boolean"] },
+        "sensitive": {
+          "type": "boolean",
+          "default": false,
+          "description": "Redacted at every log level - see docs/security.md#sensitive-data-in-logs."
+        },
+        "transform": {
+          "enum": ["lowercase", "uppercase", "trim"],
+          "description": "Explicit transform key, never embedded in the path - see ADR-0002."
+        },
+        "validation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "oneOf": { "type": "array", "items": { "type": ["string", "number"] }, "minItems": 1 },
+            "matches": { "type": "string" },
+            "min": { "type": "number" },
+            "max": { "type": "number" }
+          }
+        }
+      }
+    },
+    "predicate": {
+      "type": "object",
+      "required": ["path"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "$ref": "#/$defs/fieldPath" },
+        "exists": { "type": "boolean" },
+        "equals": { "type": ["string", "number", "boolean"] },
+        "notEquals": { "type": ["string", "number", "boolean"] },
+        "greaterThan": { "type": "number" },
+        "greaterThanOrEqual": { "type": "number" },
+        "lessThan": { "type": "number" },
+        "lessThanOrEqual": { "type": "number" },
+        "matches": {
+          "type": "string",
+          "description": "Regular expression; complexity-checked at load time - see docs/security.md#malicious-regular-expressions-redos."
+        },
+        "in": { "type": "array", "items": { "type": ["string", "number"] }, "minItems": 1 }
+      },
+      "minProperties": 2
+    },
+    "matcher": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "topic": { "$ref": "#/$defs/topicName" },
+        "message-type": { "$ref": "#/$defs/identifier" },
+        "all": { "type": "array", "items": { "$ref": "#/$defs/matcherClause" }, "minItems": 1 },
+        "any": { "type": "array", "items": { "$ref": "#/$defs/matcherClause" }, "minItems": 1 },
+        "not": { "type": "array", "items": { "$ref": "#/$defs/matcherClause" }, "minItems": 1 }
+      },
+      "minProperties": 1
+    },
+    "matcherClause": {
+      "anyOf": [
+        { "$ref": "#/$defs/predicate" },
+        { "$ref": "#/$defs/matcher" },
+        {
+          "type": "object",
+          "required": ["matcher"],
+          "additionalProperties": false,
+          "properties": { "matcher": { "$ref": "#/$defs/identifier" } },
+          "description": "Reference to another named matcher."
+        }
+      ]
+    },
+    "dimension": {
+      "type": "object",
+      "required": ["fields"],
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "type": "array",
+          "description": "Empty array denotes a global (dimensionless) metric.",
+          "items": {
+            "type": "object",
+            "required": ["path", "type"],
+            "additionalProperties": false,
+            "properties": {
+              "path": { "$ref": "#/$defs/fieldPath" },
+              "type": { "$ref": "#/$defs/fieldType" },
+              "transform": { "enum": ["lowercase", "uppercase", "trim"] }
+            }
+          }
+        }
+      }
+    },
+    "emission": {
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["count", "interval", "count-or-interval", "event-time-window"] }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "mode": { "const": "count" } } },
+          "then": {
+            "required": ["count"],
+            "additionalProperties": false,
+            "properties": {
+              "mode": true,
+              "count": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "mode": { "const": "interval" } } },
+          "then": {
+            "required": ["interval"],
+            "additionalProperties": false,
+            "properties": {
+              "mode": true,
+              "interval": { "$ref": "#/$defs/duration" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "mode": { "const": "count-or-interval" } } },
+          "then": {
+            "required": ["count", "interval"],
+            "additionalProperties": false,
+            "properties": {
+              "mode": true,
+              "count": { "type": "integer", "minimum": 1 },
+              "interval": { "$ref": "#/$defs/duration" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "mode": { "const": "event-time-window" } } },
+          "then": {
+            "required": ["size"],
+            "additionalProperties": false,
+            "properties": {
+              "mode": true,
+              "size": { "$ref": "#/$defs/duration" },
+              "grace": { "$ref": "#/$defs/duration" }
+            }
+          }
+        }
+      ]
+    },
+    "processorInstance": {
+      "type": "object",
+      "required": ["type", "matcher", "dimensions", "emission", "routes"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "$ref": "#/$defs/identifier" },
+        "matcher": { "$ref": "#/$defs/identifier" },
+        "dimensions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/identifier" },
+          "minItems": 1
+        },
+        "config": {
+          "type": "object",
+          "description": "Processor-specific; validated against the processor type's own schema fragment during semantic validation."
+        },
+        "emission": {
+          "oneOf": [
+            { "$ref": "#/$defs/emission" },
+            { "$ref": "#/$defs/identifier" }
+          ],
+          "description": "Inline policy or the name of an emission preset."
+        },
+        "routes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/identifier" },
+          "minItems": 1
+        }
+      }
+    },
+    "route": {
+      "type": "object",
+      "required": ["topic", "key", "partitioning", "serializer"],
+      "additionalProperties": false,
+      "properties": {
+        "topic": { "$ref": "#/$defs/topicName" },
+        "key": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "dimension": { "$ref": "#/$defs/identifier" },
+            "preserveInput": { "const": true },
+            "fixed": { "type": "string", "maxLength": 256 }
+          }
+        },
+        "partitioning": {
+          "enum": ["hash-key", "hash-dimensions", "preserve-key", "fixed-partition", "round-robin", "custom"]
+        },
+        "partition": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Only valid with partitioning: fixed-partition; semantic validation enforces the pairing and the required reason."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Required justification when partitioning is fixed-partition - see docs/routing-and-partitioning.md#risks-of-explicit-partition-assignment."
+        },
+        "serializer": { "enum": ["json"] },
+        "headers": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/identifier" },
+          "additionalProperties": { "type": "string", "maxLength": 1024 }
+        },
+        "sink": {
+          "$ref": "#/$defs/identifier",
+          "description": "Sink classification tag - see docs/datastore-sinks.md."
+        }
+      }
+    }
+  }
+}
